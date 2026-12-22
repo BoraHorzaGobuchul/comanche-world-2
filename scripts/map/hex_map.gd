@@ -1,12 +1,17 @@
 class_name HexMap
-extends Node2D
+extends Node3D
 
-## Generates and draws the hex terrain map and places faction homelands.
+## Generates the hex terrain map and renders it as 3D hex prisms: one
+## MultiMesh per terrain, each instance scaled to that terrain's height.
+## The 2D axial math in HexMath is reused unchanged — a tile's world position
+## is Vector3(pixel.x + map_offset.x, 0, pixel.y + map_offset.y), so the map
+## stays centered on the world origin exactly as it was in 2D.
 
 enum Terrain { GRASS, FOREST, DESERT, MOUNTAIN, WATER }
 
 const SIZE := 60
 const TILE_SIZE := 22.0
+const HEX_ROT := PI / 6.0  # pointy-top: corners at 60*i - 30 degrees
 
 const TERRAIN_COLORS: Dictionary = {
 	Terrain.GRASS: Color("#5a8f3c"),
@@ -16,12 +21,32 @@ const TERRAIN_COLORS: Dictionary = {
 	Terrain.WATER: Color("#2b5d8f"),
 }
 
+## Top-face world y of each terrain — gives the map its 3D relief.
+const TERRAIN_HEIGHTS: Dictionary = {
+	Terrain.WATER: 0.0,
+	Terrain.DESERT: 3.0,
+	Terrain.GRASS: 3.0,
+	Terrain.FOREST: 3.5,
+	Terrain.MOUNTAIN: 14.0,
+}
+
 @export var seed_value: int = 20261222
 
 var tiles: Dictionary = {}            # Vector2i -> Terrain
 var home_tiles: Array[Vector2i] = []  # parallel to GameState.factions
-var selected_unit: Unit = null        # drawn with a highlight
-var selected_city: City = null        # drawn with a highlight
+var selected_unit: Unit = null        # highlighted in the overlay
+var selected_city: City = null        # highlighted in the overlay
+var hover_hex: Vector2i = Vector2i(-9999, -9999)  # set by picking (M4)
+
+var map_offset: Vector2 = Vector2.ZERO  # centers the map on the world origin
+
+var _hex_mesh: CylinderMesh
+var _terrain_nodes: Dictionary = {}    # Terrain -> MultiMeshInstance3D
+var _overlay: Node3D                   # dynamic visuals: units, cities, highlights
+
+
+static func terrain_height(t: Terrain) -> float:
+	return TERRAIN_HEIGHTS[t]
 
 
 func generate() -> void:
@@ -45,6 +70,7 @@ func generate() -> void:
 			else:
 				tiles[pos] = Terrain.GRASS
 	_center_map()
+	_build_terrain()
 	queue_redraw()
 
 
@@ -83,6 +109,12 @@ func is_passable(pos: Vector2i) -> bool:
 	return tiles[pos] != Terrain.WATER
 
 
+## World position of a tile center (the map is centered on the origin).
+func tile_world(pos: Vector2i) -> Vector3:
+	var p := HexMath.axial_to_pixel(pos, TILE_SIZE)
+	return Vector3(p.x + map_offset.x, 0.0, p.y + map_offset.y)
+
+
 func _min_axial_distance(pos: Vector2i, placed: Array[Vector2i]) -> int:
 	var d := 9999
 	for p in placed:
@@ -99,7 +131,70 @@ func _center_map() -> void:
 		min_p.y = minf(min_p.y, p.y)
 		max_p.x = maxf(max_p.x, p.x)
 		max_p.y = maxf(max_p.y, p.y)
-	position = -(min_p + max_p) / 2.0
+	map_offset = -(min_p + max_p) / 2.0
+
+
+## Rebuild the dynamic 3D overlay (units, cities, highlights).
+## Keeps the old queue_redraw() name so existing GameState/main call sites
+## work unchanged; the static terrain MultiMeshes are built once in generate().
+func queue_redraw() -> void:
+	_rebuild_overlay()
+
+
+func _rebuild_overlay() -> void:
+	if _overlay == null:
+		_overlay = Node3D.new()
+		_overlay.name = "Overlay"
+		add_child(_overlay)
+	for c in _overlay.get_children():
+		c.queue_free()
+	# M2: terrain only. M3 adds units, cities and selection/hover highlights.
+
+
+## M2: one MultiMesh per terrain. Each instance's transform places a unit-height
+## hex (rotated pointy-top) and scales it to the terrain's height.
+func _build_terrain() -> void:
+	for n in _terrain_nodes.values():
+		n.queue_free()
+	_terrain_nodes.clear()
+
+	var by_terrain: Dictionary = {}
+	for t in Terrain.values():
+		by_terrain[t] = []
+	for pos in tiles:
+		by_terrain[tiles[pos]].append(pos)
+
+	_hex_mesh = CylinderMesh.new()
+	_hex_mesh.radial_segments = 6
+	_hex_mesh.top_radius = TILE_SIZE
+	_hex_mesh.bottom_radius = TILE_SIZE
+	_hex_mesh.height = 1.0
+
+	for t in by_terrain:
+		var positions: Array = by_terrain[t]
+		if positions.is_empty():
+			continue
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = TERRAIN_COLORS[t]
+		var mm := MultiMesh.new()
+		mm.mesh = _hex_mesh
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.instance_count = positions.size()
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.material_override = mat
+		add_child(mmi)
+		_terrain_nodes[t] = mmi
+		var h := terrain_height(t)
+		for i in positions.size():
+			var pos: Vector2i = positions[i]
+			var w := tile_world(pos)
+			# Small deterministic jitter so land tiles don't look machine-flat.
+			var h_i := h
+			if t == Terrain.GRASS or t == Terrain.FOREST or t == Terrain.DESERT:
+				h_i += (hash(pos) % 100) / 100.0 * 1.5 - 0.75
+			var b := Basis().rotated(Vector3.UP, HEX_ROT).scaled(Vector3(1.0, h_i, 1.0))
+			mm.set_instance_transform(i, Transform3D(b, Vector3(w.x, h_i / 2.0, w.z)))
 
 
 func _value_noise(rng: RandomNumberGenerator, cell: int) -> Dictionary:
@@ -126,54 +221,3 @@ func _value_noise(rng: RandomNumberGenerator, cell: int) -> Dictionary:
 			var v11: float = grid[(y0 + 1) * gw + x0 + 1]
 			out[Vector2i(x, y)] = lerpf(lerpf(v00, v10, fx), lerpf(v01, v11, fx), fy)
 	return out
-
-
-func _draw() -> void:
-	for pos in tiles:
-		var center := HexMath.axial_to_pixel(pos, TILE_SIZE)
-		var corners := HexMath.hex_corners(center, TILE_SIZE)
-		draw_colored_polygon(corners, TERRAIN_COLORS[tiles[pos]])
-		draw_polyline(corners, Color(0, 0, 0, 0.25), 1.0, true)
-	var font := ThemeDB.fallback_font
-	for i in home_tiles.size():
-		var faction: Faction = GameState.factions[i]
-		var center := HexMath.axial_to_pixel(home_tiles[i], TILE_SIZE)
-		var corners := HexMath.hex_corners(center, TILE_SIZE)
-		draw_polyline(corners, faction.color, 3.5, true)
-		draw_string(font, center + Vector2(0, 5), faction.name.substr(0, 1),
-			HORIZONTAL_ALIGNMENT_CENTER, -1, 16, faction.color.lightened(0.5))
-	_draw_cities(font)
-	_draw_units(font)
-
-
-func _draw_cities(font: Font) -> void:
-	for c in GameState.cities:
-		var center := HexMath.axial_to_pixel(c.position, TILE_SIZE)
-		if c == selected_city:
-			var corners := HexMath.hex_corners(center, TILE_SIZE)
-			draw_polyline(corners, Color(1, 1, 0, 0.9), 2.5, true)
-		# Small house: roof triangle over a body square.
-		var body := PackedVector2Array([
-			center + Vector2(-6, -2), center + Vector2(6, -2),
-			center + Vector2(6, 7), center + Vector2(-6, 7),
-		])
-		var roof := PackedVector2Array([
-			center + Vector2(-8, -2), center + Vector2(0, -9), center + Vector2(8, -2),
-		])
-		draw_colored_polygon(roof, Color(0.35, 0.26, 0.18))
-		draw_colored_polygon(body, Color(0.92, 0.88, 0.78))
-		draw_polyline(body, Color(0, 0, 0, 0.5), 1.0, true)
-
-
-func _draw_units(font: Font) -> void:
-	for unit in GameState.units:
-		var center := HexMath.axial_to_pixel(unit.position, TILE_SIZE)
-		var col: Color = unit.owner.color
-		if unit == selected_unit:
-			var corners := HexMath.hex_corners(center, TILE_SIZE)
-			draw_polyline(corners, Color(1, 1, 1, 0.9), 2.5, true)
-		draw_circle(center, 7.0, col.lightened(0.35))
-		draw_arc(center, 7.0, 0, TAU, 32, Color(0, 0, 0, 0.6), 1.5)
-		var letter: String = Unit.TYPE_NAMES[unit.type].substr(0, 1)
-		draw_string(font, center + Vector2(0, 4.5), letter,
-			HORIZONTAL_ALIGNMENT_CENTER, -1, 11, Color.WHITE)

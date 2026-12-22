@@ -6,20 +6,20 @@ var map: HexMap
 var turn_label: Label
 var info_label: Label
 
+var camera: Camera3D
+var _fit_size := 1500.0  # ortho size that fits the whole map (set in _fit_camera)
+
 
 func _ready() -> void:
-	_build_camera()
-	_build_test_prism()
-
 	map = (preload("res://scenes/map/hex_map.tscn").instantiate()) as HexMap
 	add_child(map)
-	map.visible = false  # M1: 2D overlay hidden; M2 replaces it with a 3D MultiMesh
 	map.generate()
 	map.place_factions()
 
 	GameState.map = map
 	GameState.setup_world(map.home_tiles)
 
+	_build_camera()
 	_build_hud()
 
 	GameState.turn_started.connect(_on_turn_started)
@@ -30,39 +30,65 @@ func _ready() -> void:
 	_on_turn_started(GameState.current_faction)
 
 
-## M1: 45-degree tilted orthographic camera aimed at the map center
-## (HexMap._center_map puts the map center on the world origin).
+## 45-degree tilted orthographic camera aimed at the map center
+## (HexMap._center_map puts the map center on the world origin),
+## fitted so the whole map fits on screen.
 func _build_camera() -> void:
-	var cam := Camera3D.new()
-	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
-	cam.size = 120.0  # M1: zoomed onto the test prism; M2/M4 fit the full map
-	cam.near = 0.1
-	cam.far = 20000.0
-	add_child(cam)
+	camera = Camera3D.new()
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.near = 0.1
+	camera.far = 20000.0
+	add_child(camera)
 	var center := Vector3.ZERO
 	var dist := 2500.0
-	cam.position = center + Vector3(0, sin(PI / 4.0), cos(PI / 4.0)) * dist
-	cam.look_at(center, Vector3.UP)
+	camera.position = center + Vector3(0, sin(PI / 4.0), cos(PI / 4.0)) * dist
+	camera.look_at(center, Vector3.UP)
+	_fit_camera()
 	var sun := DirectionalLight3D.new()
 	sun.rotation = Vector3(deg_to_rad(-50.0), deg_to_rad(30.0), 0.0)
 	add_child(sun)
 
 
-## M1: single hex prism to verify the camera tilt.
-## M2 replaces it with the full MultiMesh terrain map.
-func _build_test_prism() -> void:
-	var prism := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.radial_segments = 6
-	cyl.top_radius = HexMap.TILE_SIZE
-	cyl.bottom_radius = HexMap.TILE_SIZE
-	cyl.height = 10.0
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = HexMap.TERRAIN_COLORS[HexMap.Terrain.GRASS]
-	prism.material_override = mat
-	prism.rotation.y = PI / 6.0  # pointy-top: corners at 60*i - 30 degrees
-	prism.position = Vector3(0, cyl.height / 2.0, 0)
-	add_child(prism)
+## Project the map onto the camera plane and size the ortho projection to fit it.
+## For the 45-degree pitch used here, screen x = world x and
+## screen y = cos45 * world.y - sin45 * world.z (camera basis derived from look_at).
+func _fit_camera() -> void:
+	var s := sin(PI / 4.0)
+	var c := cos(PI / 4.0)
+	var min_sx := INF
+	var max_sx := -INF
+	var min_sy := INF
+	var max_sy := -INF
+	for pos in map.tiles:
+		var w := map.tile_world(pos)
+		w.y += HexMap.terrain_height(map.tiles[pos])
+		var sx := w.x
+		var sy := c * w.y - s * w.z
+		min_sx = minf(min_sx, sx)
+		max_sx = maxf(max_sx, sx)
+		min_sy = minf(min_sy, sy)
+		max_sy = maxf(max_sy, sy)
+	var width := max_sx - min_sx
+	var height := max_sy - min_sy
+	var rect := get_viewport().get_visible_rect()
+	var aspect := rect.size.x / rect.size.y if rect.size.y > 0.0 else 16.0 / 9.0
+	_fit_size = maxf(height, width / aspect) * 1.1
+	camera.size = _fit_size
+
+
+## Raycast the mouse position onto the y=0 plane and convert to axial coords.
+## Returns an out-of-range hex if the ray never hits the plane.
+func _pick_hex(screen_pos: Vector2) -> Vector2i:
+	var origin := camera.project_ray_origin(screen_pos)
+	var dir := camera.project_ray_normal(screen_pos)
+	if absf(dir.y) < 1e-6:
+		return Vector2i(-9999, -9999)
+	var t := -origin.y / dir.y
+	if t < 0.0:
+		return Vector2i(-9999, -9999)
+	var w := origin + dir * t
+	var local := Vector2(w.x - map.map_offset.x, w.z - map.map_offset.y)
+	return HexMath.pixel_to_axial(local, HexMap.TILE_SIZE)
 
 
 func _build_hud() -> void:
@@ -102,9 +128,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventMouseButton) or not event.pressed:
 		return
 	var mb := event as InputEventMouseButton
-	var mouse_pos := mb.position
-	var world_pos := map.to_local(mouse_pos)
-	var hex := HexMath.pixel_to_axial(world_pos, HexMap.TILE_SIZE)
+	var hex := _pick_hex(mb.position)
+	if not map.has_tile(hex):
+		return
 
 	if mb.button_index == MOUSE_BUTTON_LEFT:
 		_on_click_select(hex)

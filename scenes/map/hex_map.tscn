@@ -2,5 +2,5 @@
 
 [ext_resource type="Script" path="res://scripts/map/hex_map.gd" id="1_hexmap"]
 
-[node name="HexMap" type="Node2D"]
+[node name="HexMap" type="Node3D"]
 script = ExtResource("1_hexmap")
