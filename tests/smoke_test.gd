@@ -47,6 +47,9 @@ func _ready() -> void:
 		"combat resolved (one unit destroyed)")
 
 	# Turn rotation: 4 end_turns bring us back to f0 and advance the turn.
+	# Boost f0's city so it produces a warrior during this round.
+	gs.cities[0].population = 3
+	var units_before: int = gs.units.size()
 	gs.end_turn()
 	_check(gs.current_faction == gs.factions[1], "turn passed to faction 2")
 	_check(gs.units[1].movement_points == gs.units[1].base_movement(),
@@ -56,6 +59,20 @@ func _ready() -> void:
 	gs.end_turn()
 	_check(gs.current_turn == 2, "turn counter advanced")
 	_check(gs.current_faction == f0, "back to faction 1")
+	_check(gs.units.size() == units_before + 1, "city produced a unit")
+	var fresh: Unit = gs.units[gs.units.size() - 1]
+	_check(fresh.owner == f0 and fresh.position == gs.cities[0].position,
+		"new unit is f0's in its city")
+	_check(gs.cities[0].production == 1, "city kept leftover production")
+
+	# Growth: on a multiple-of-4 turn, cities gain +1 population.
+	# (The turn counter increments on the f3 -> f0 wrap, so run a full round.)
+	gs.current_turn = 3
+	for i in 4:
+		gs.end_turn()
+	_check(gs.current_turn == 4, "growth turn reached")
+	_check(gs.current_faction == f0, "wrapped back to faction 1")
+	_check(gs.cities[0].population == 4, "f0's city grew (3 -> 4)")
 
 	if _failures == 0:
 		print("SMOKE TEST OK")

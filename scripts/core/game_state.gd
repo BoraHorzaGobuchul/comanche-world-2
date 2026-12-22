@@ -7,6 +7,7 @@ signal turn_started(faction: Faction)
 signal turn_ended(faction: Faction)
 signal unit_moved(unit: Unit)
 signal unit_destroyed(unit: Unit, by: Unit)
+signal unit_produced(unit: Unit, city: City)
 signal city_captured(city: City, by: Faction)
 
 var current_turn: int = 1
@@ -51,6 +52,7 @@ func end_turn() -> void:
 		current_turn += 1
 	current_faction = factions[i]
 	_refresh_units(current_faction)
+	_develop(current_faction)
 	turn_started.emit(current_faction)
 
 
@@ -119,6 +121,24 @@ func _refresh_units(faction: Faction) -> void:
 	for u in units:
 		if u.owner == faction:
 			u.movement_points = u.base_movement()
+
+
+## The faction's cities gain production (1 point per population) and spawn
+## finished units; on a multiple-of-4 turn they also grow by +1 population.
+func _develop(faction: Faction) -> void:
+	for c in cities:
+		if c.owner != faction:
+			continue
+		c.production += c.population
+		var cost := Unit.cost_of(c.production_target)
+		while c.production >= cost:
+			c.production -= cost
+			var u := Unit.create(_next_unit_id, c.production_target, faction, c.position)
+			_next_unit_id += 1
+			units.append(u)
+			unit_produced.emit(u, c)
+		if current_turn % 4 == 0 and c.population < 10:
+			c.population += 1
 
 
 func _default_factions() -> Array[Faction]:

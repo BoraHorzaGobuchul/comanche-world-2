@@ -8,6 +8,7 @@ const MAX_SEARCH_DEPTH := 30
 
 
 static func take_turn(faction: Faction) -> void:
+	_choose_production(faction)
 	var acting: Array[Unit] = []
 	for u in GameState.units:
 		if u.owner == faction:
@@ -32,6 +33,22 @@ static func _act(u: Unit) -> void:
 		GameState.move_unit(u, step)
 		if u.position == before:  # defensive: move no-oped (blocked/not ours)
 			return
+
+
+## Build cavalry while scarce (fewer than 2 in the whole army), else warriors.
+static func _choose_production(faction: Faction) -> void:
+	var own := 0
+	var cavalry := 0
+	for u in GameState.units:
+		if u.owner == faction:
+			own += 1
+			if u.type == Unit.Type.CAVALRY:
+				cavalry += 1
+	for c in GameState.cities:
+		if c.owner != faction:
+			continue
+		c.production_target = Unit.Type.CAVALRY if (own >= 2 and cavalry < 2) \
+			else Unit.Type.WARRIOR
 
 
 ## Attack the weakest adjacent enemy if one exists.

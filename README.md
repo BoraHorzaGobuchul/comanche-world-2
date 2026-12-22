@@ -12,7 +12,7 @@ Project bootstrapping in progress:
 - [x] Core game loop (turn system, map, factions)
 - [x] Units, cities, movement and dice combat
 - [x] Unit AI
-- [ ] Production / growth
+- [x] Production / growth
 - [ ] Win conditions
 
 ## Stack

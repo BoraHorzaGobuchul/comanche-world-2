@@ -24,6 +24,7 @@ func _ready() -> void:
 	GameState.turn_started.connect(_on_turn_started)
 	GameState.unit_moved.connect(_on_unit_changed)
 	GameState.unit_destroyed.connect(_on_unit_changed)
+	GameState.unit_produced.connect(_on_unit_changed)
 	_on_turn_started(GameState.current_faction)
 
 
@@ -57,6 +58,8 @@ func _on_end_turn() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		_on_key(event as InputEventKey)
 	if not (event is InputEventMouseButton) or not event.pressed:
 		return
 	var mb := event as InputEventMouseButton
@@ -70,14 +73,35 @@ func _unhandled_input(event: InputEvent) -> void:
 		_on_click_act(hex)
 
 
+## 1/2/3 over a selected own city set what it builds next.
+func _on_key(key: InputEventKey) -> void:
+	var c: City = map.selected_city
+	if c == null or c.owner != GameState.current_faction:
+		return
+	match key.keycode:
+		KEY_1: c.production_target = Unit.Type.WARRIOR
+		KEY_2: c.production_target = Unit.Type.CAVALRY
+		KEY_3: c.production_target = Unit.Type.ARCHER
+		_: return
+	map.queue_redraw()
+	_update_info()
+
+
 func _on_click_select(hex: Vector2i) -> void:
 	var unit := GameState.unit_at(hex)
+	var city := GameState.city_at(hex)
 	if unit != null and unit.owner == GameState.current_faction:
 		map.selected_unit = unit
-	elif map.selected_unit != null:
+		map.selected_city = null
+	elif unit != null:
+		map.selected_unit = unit  # inspect an enemy unit
+		map.selected_city = null
+	elif city != null:
+		map.selected_city = city
 		map.selected_unit = null
 	else:
-		map.selected_unit = unit  # inspect an enemy unit
+		map.selected_unit = null
+		map.selected_city = null
 	map.queue_redraw()
 	_update_info()
 
@@ -103,6 +127,7 @@ func _on_turn_started(faction: Faction) -> void:
 	turn_label.text = "Turn %d — %s" % [GameState.current_turn, faction.name]
 	turn_label.add_theme_color_override("font_color", faction.color)
 	map.selected_unit = null
+	map.selected_city = null
 	map.queue_redraw()
 	_update_info()
 
@@ -117,12 +142,18 @@ func _update_info() -> void:
 	if u != null and not GameState.units.has(u):  # selected unit died
 		map.selected_unit = null
 		u = null
-	if u == null:
-		info_label.text = "Click one of your units to select it."
-		return
-	var city: City = GameState.city_at(u.position)
-	var loc := "" if city == null else "  (city: %s)" % city.name
-	info_label.text = "%s — %s | atk %d, def %d, move %d%s" % [
-		u.type_name(), u.owner.name, u.attack, u.effective_defense(),
-		u.movement_points, loc,
-	]
+	var c: City = map.selected_city
+	if u != null:
+		var city: City = GameState.city_at(u.position)
+		var loc := "" if city == null else "  (city: %s)" % city.name
+		info_label.text = "%s — %s | atk %d, def %d, move %d%s" % [
+			u.type_name(), u.owner.name, u.attack, u.effective_defense(),
+			u.movement_points, loc,
+		]
+	elif c != null:
+		info_label.text = "%s — %s | pop %d | building %s (%d/%d) — 1/2/3 to change" % [
+			c.name, c.owner.name, c.population, Unit.TYPE_NAMES[c.production_target],
+			c.production, Unit.cost_of(c.production_target),
+		]
+	else:
+		info_label.text = "Click a unit or city to select it."

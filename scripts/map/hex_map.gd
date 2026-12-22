@@ -21,6 +21,7 @@ const TERRAIN_COLORS: Dictionary = {
 var tiles: Dictionary = {}            # Vector2i -> Terrain
 var home_tiles: Array[Vector2i] = []  # parallel to GameState.factions
 var selected_unit: Unit = null        # drawn with a highlight
+var selected_city: City = null        # drawn with a highlight
 
 
 func generate() -> void:
@@ -148,6 +149,9 @@ func _draw() -> void:
 func _draw_cities(font: Font) -> void:
 	for c in GameState.cities:
 		var center := HexMath.axial_to_pixel(c.position, TILE_SIZE)
+		if c == selected_city:
+			var corners := HexMath.hex_corners(center, TILE_SIZE)
+			draw_polyline(corners, Color(1, 1, 0, 0.9), 2.5, true)
 		# Small house: roof triangle over a body square.
 		var body := PackedVector2Array([
 			center + Vector2(-6, -2), center + Vector2(6, -2),

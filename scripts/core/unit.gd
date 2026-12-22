@@ -13,6 +13,17 @@ const STATS: Dictionary = {
 	Type.ARCHER: { "attack": 3, "defense": 1, "movement": 2 },
 }
 
+## Production cost in points per unit type.
+const COST: Dictionary = {
+	Type.WARRIOR: 2,
+	Type.CAVALRY: 3,
+	Type.ARCHER: 2,
+}
+
+
+static func cost_of(p_type: int) -> int:
+	return int(COST[p_type])
+
 var id: int
 var type: int
 var owner: Faction
