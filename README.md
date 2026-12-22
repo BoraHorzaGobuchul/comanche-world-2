@@ -13,7 +13,7 @@ Project bootstrapping in progress:
 - [x] Units, cities, movement and dice combat
 - [x] Unit AI
 - [x] Production / growth
-- [ ] Win conditions
+- [x] Win conditions
 
 ## Stack
 

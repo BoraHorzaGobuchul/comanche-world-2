@@ -74,6 +74,14 @@ func _ready() -> void:
 	_check(gs.current_faction == f0, "wrapped back to faction 1")
 	_check(gs.cities[0].population == 4, "f0's city grew (3 -> 4)")
 
+	# Victory: a faction wins when all others are out of cities.
+	gs.cities[1].owner = f0
+	gs.cities[2].owner = f0
+	gs.cities[3].owner = f0
+	_check(gs.check_victory() == f0, "f0 wins by conquest")
+	_check(gs.winner == f0, "winner recorded")
+	_check(gs.check_victory() == f0, "victory stays decided")
+
 	if _failures == 0:
 		print("SMOKE TEST OK")
 	else:

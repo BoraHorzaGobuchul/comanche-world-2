@@ -25,6 +25,7 @@ func _ready() -> void:
 	GameState.unit_moved.connect(_on_unit_changed)
 	GameState.unit_destroyed.connect(_on_unit_changed)
 	GameState.unit_produced.connect(_on_unit_changed)
+	GameState.game_over.connect(_on_game_over)
 	_on_turn_started(GameState.current_faction)
 
 
@@ -58,6 +59,8 @@ func _on_end_turn() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if GameState.winner != null:  # game is over, ignore input
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		_on_key(event as InputEventKey)
 	if not (event is InputEventMouseButton) or not event.pressed:
@@ -121,6 +124,33 @@ func _on_click_act(hex: Vector2i) -> void:
 	else:
 		GameState.move_unit(u, hex)
 	_update_info()
+
+
+func _on_game_over(winner: Faction) -> void:
+	var overlay := CanvasLayer.new()
+	overlay.layer = 10
+	add_child(overlay)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(center)
+	var panel := PanelContainer.new()
+	center.add_child(panel)
+	var vbox := VBoxContainer.new()
+	panel.add_child(vbox)
+	var label := Label.new()
+	label.text = "%s wins!" % winner.name
+	label.add_theme_font_size_override("font_size", 40)
+	label.add_theme_color_override("font_color", winner.color.lightened(0.3))
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(label)
+	var btn := Button.new()
+	btn.text = "Play Again"
+	btn.pressed.connect(_on_play_again)
+	vbox.add_child(btn)
+
+
+func _on_play_again() -> void:
+	get_tree().reload_current_scene()
 
 
 func _on_turn_started(faction: Faction) -> void:

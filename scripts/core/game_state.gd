@@ -9,9 +9,11 @@ signal unit_moved(unit: Unit)
 signal unit_destroyed(unit: Unit, by: Unit)
 signal unit_produced(unit: Unit, city: City)
 signal city_captured(city: City, by: Faction)
+signal game_over(winner: Faction)
 
 var current_turn: int = 1
 var current_faction: Faction
+var winner: Faction = null
 var factions: Array[Faction] = []
 var cities: Array[City] = []
 var units: Array[Unit] = []
@@ -28,6 +30,7 @@ func _ready() -> void:
 
 func _reset() -> void:
 	current_turn = 1
+	winner = null
 	factions = _default_factions()
 	cities.clear()
 	units.clear()
@@ -53,6 +56,7 @@ func end_turn() -> void:
 	current_faction = factions[i]
 	_refresh_units(current_faction)
 	_develop(current_faction)
+	check_victory()
 	turn_started.emit(current_faction)
 
 
@@ -113,6 +117,7 @@ func attack(attacker: Unit, target: Unit) -> void:
 	else:
 		units.erase(attacker)
 		unit_destroyed.emit(attacker, target)
+	check_victory()
 	if map != null:
 		map.queue_redraw()
 
@@ -121,6 +126,23 @@ func _refresh_units(faction: Faction) -> void:
 	for u in units:
 		if u.owner == faction:
 			u.movement_points = u.base_movement()
+
+
+## A faction wins once every other faction has lost all of its cities.
+## Returns the winner (or null) and emits game_over once.
+func check_victory() -> Faction:
+	if winner != null:
+		return winner
+	var alive: Array[Faction] = []
+	for f in factions:
+		for c in cities:
+			if c.owner == f:
+				alive.append(f)
+				break
+	if alive.size() == 1:
+		winner = alive[0]
+		game_over.emit(winner)
+	return winner
 
 
 ## The faction's cities gain production (1 point per population) and spawn
