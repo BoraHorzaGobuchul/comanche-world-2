@@ -7,7 +7,7 @@ A 4X strategy game — **eXplore, eXpand, eXploit, eXterminate** — built with 
 Project bootstrapping in progress:
 
 - [x] Project folder + GitHub repository
-- [ ] Godot engine installed
+- [x] Godot engine installed
 - [ ] Godot project scaffolded
 - [ ] Core game loop (turn system, map, factions)
 
@@ -15,11 +15,11 @@ Project bootstrapping in progress:
 
 | Component | Choice |
 |-----------|--------|
-| Engine | Godot 4 (official binary from godotengine.org) |
+| Engine | Godot 4.8-stable (official binary from godotengine.org) |
 | Language | GDScript |
 | Genre | 4X strategy |
 
 ## Development notes
 
-- Godot is installed locally (see `bin/` or system install) — run `godot --headless --import <project>` for headless validation.
+- Godot is installed at `~/.local/bin/godot` (verify with `godot --version`).
 - The Godot project will live in this repository root once scaffolded.
