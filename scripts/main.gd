@@ -1,4 +1,4 @@
-extends Node2D
+extends Node3D
 
 ## Comanche World 2 — root scene: camera, hex map, HUD, turn flow, input.
 
@@ -8,11 +8,12 @@ var info_label: Label
 
 
 func _ready() -> void:
-	var cam := Camera2D.new()
-	add_child(cam)
+	_build_camera()
+	_build_test_prism()
 
 	map = (preload("res://scenes/map/hex_map.tscn").instantiate()) as HexMap
 	add_child(map)
+	map.visible = false  # M1: 2D overlay hidden; M2 replaces it with a 3D MultiMesh
 	map.generate()
 	map.place_factions()
 
@@ -27,6 +28,41 @@ func _ready() -> void:
 	GameState.unit_produced.connect(_on_unit_changed)
 	GameState.game_over.connect(_on_game_over)
 	_on_turn_started(GameState.current_faction)
+
+
+## M1: 45-degree tilted orthographic camera aimed at the map center
+## (HexMap._center_map puts the map center on the world origin).
+func _build_camera() -> void:
+	var cam := Camera3D.new()
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = 120.0  # M1: zoomed onto the test prism; M2/M4 fit the full map
+	cam.near = 0.1
+	cam.far = 20000.0
+	add_child(cam)
+	var center := Vector3.ZERO
+	var dist := 2500.0
+	cam.position = center + Vector3(0, sin(PI / 4.0), cos(PI / 4.0)) * dist
+	cam.look_at(center, Vector3.UP)
+	var sun := DirectionalLight3D.new()
+	sun.rotation = Vector3(deg_to_rad(-50.0), deg_to_rad(30.0), 0.0)
+	add_child(sun)
+
+
+## M1: single hex prism to verify the camera tilt.
+## M2 replaces it with the full MultiMesh terrain map.
+func _build_test_prism() -> void:
+	var prism := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.radial_segments = 6
+	cyl.top_radius = HexMap.TILE_SIZE
+	cyl.bottom_radius = HexMap.TILE_SIZE
+	cyl.height = 10.0
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = HexMap.TERRAIN_COLORS[HexMap.Terrain.GRASS]
+	prism.material_override = mat
+	prism.rotation.y = PI / 6.0  # pointy-top: corners at 60*i - 30 degrees
+	prism.position = Vector3(0, cyl.height / 2.0, 0)
+	add_child(prism)
 
 
 func _build_hud() -> void:
