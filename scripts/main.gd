@@ -51,7 +51,17 @@ func _build_camera() -> void:
 	_fit_camera()
 	var sun := DirectionalLight3D.new()
 	sun.rotation = Vector3(deg_to_rad(-50.0), deg_to_rad(30.0), 0.0)
+	sun.shadow_enabled = true
+	sun.shadow_bias = 0.02  # keep shadow edges off the tile tops
+	sun.shadow_normal_bias = 0.05
+	sun.directional_shadow_max_distance = 4000.0  # covers the whole map
+	sun.light_color = Color(1.0, 0.96, 0.88)  # slightly warm sun
 	add_child(sun)
+	var fill := DirectionalLight3D.new()  # soft shadowless fill from the opposite side
+	fill.rotation = Vector3(deg_to_rad(-30.0), deg_to_rad(210.0), 0.0)
+	fill.shadow_enabled = false
+	fill.light_energy = 0.3
+	add_child(fill)
 
 
 ## Project the map onto the camera plane and size the ortho projection to fit it.
