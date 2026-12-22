@@ -123,6 +123,12 @@ func _on_end_turn() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if GameState.winner != null:  # game is over, ignore input
 		return
+	if event is InputEventMouseMotion:
+		var hex := _pick_hex((event as InputEventMouseMotion).position)
+		if hex != map.hover_hex:  # only rebuild when the hovered tile changes
+			map.hover_hex = hex
+			map.queue_redraw()
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		_on_key(event as InputEventKey)
 	if not (event is InputEventMouseButton) or not event.pressed:

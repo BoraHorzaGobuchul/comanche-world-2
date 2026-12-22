@@ -36,13 +36,15 @@ var tiles: Dictionary = {}            # Vector2i -> Terrain
 var home_tiles: Array[Vector2i] = []  # parallel to GameState.factions
 var selected_unit: Unit = null        # highlighted in the overlay
 var selected_city: City = null        # highlighted in the overlay
-var hover_hex: Vector2i = Vector2i(-9999, -9999)  # set by picking (M4)
+var hover_hex: Vector2i = Vector2i(-9999, -9999)  # set by mouse-motion picking
 
 var map_offset: Vector2 = Vector2.ZERO  # centers the map on the world origin
 
 var _hex_mesh: CylinderMesh
 var _terrain_nodes: Dictionary = {}    # Terrain -> MultiMeshInstance3D
 var _overlay: Node3D                   # dynamic visuals: units, cities, highlights
+var _unit_mesh_cache: CylinderMesh = null
+var _pyramid_mesh_cache: CylinderMesh = null
 
 
 static func terrain_height(t: Terrain) -> float:
@@ -115,6 +117,16 @@ func tile_world(pos: Vector2i) -> Vector3:
 	return Vector3(p.x + map_offset.x, 0.0, p.y + map_offset.y)
 
 
+## Top-face world y of a tile: terrain height plus the same deterministic
+## jitter _build_terrain applies, so overlay visuals sit exactly on the prism tops.
+func surface_height(pos: Vector2i) -> float:
+	var t: Terrain = tiles[pos]
+	var h := terrain_height(t)
+	if t == Terrain.GRASS or t == Terrain.FOREST or t == Terrain.DESERT:
+		h += (hash(pos) % 100) / 100.0 * 1.5 - 0.75
+	return h
+
+
 func _min_axial_distance(pos: Vector2i, placed: Array[Vector2i]) -> int:
 	var d := 9999
 	for p in placed:
@@ -148,7 +160,145 @@ func _rebuild_overlay() -> void:
 		add_child(_overlay)
 	for c in _overlay.get_children():
 		c.queue_free()
-	# M2: terrain only. M3 adds units, cities and selection/hover highlights.
+	_draw_homelands()
+	_draw_cities()
+	_draw_units()
+	_draw_hover()
+
+
+## Homeland marker per faction: a faction-colored hex ring with the faction
+## initial inside (drawn first, like the 2D original, so cities sit on top).
+func _draw_homelands() -> void:
+	for i in home_tiles.size():
+		var faction: Faction = GameState.factions[i]
+		var pos: Vector2i = home_tiles[i]
+		var w := tile_world(pos)
+		var y := surface_height(pos)
+		_add_ring(w, y + 0.25, faction.color, 3.5)
+		_add_label(w, y + 2.0, faction.name.substr(0, 1), 16,
+			faction.color.lightened(0.5))
+
+
+## Cities: a small house (box body + pyramid roof), yellow ring if selected.
+func _draw_cities() -> void:
+	for c in GameState.cities:
+		var w := tile_world(c.position)
+		var y := surface_height(c.position)
+		if c == selected_city:
+			_add_ring(w, y + 0.25, Color(1, 1, 0, 0.9), 2.5)
+		var body := MeshInstance3D.new()
+		body.mesh = BoxMesh.new()
+		(body.mesh as BoxMesh).size = Vector3(12, 9, 12)
+		body.material_override = _flat_material(Color(0.92, 0.88, 0.78))
+		body.position = w + Vector3(0, y + 4.5, 0)
+		_overlay.add_child(body)
+		var roof := MeshInstance3D.new()
+		roof.mesh = _pyramid_mesh()
+		roof.material_override = _flat_material(Color(0.35, 0.26, 0.18))
+		roof.transform = Transform3D(
+			Basis().rotated(Vector3.UP, PI / 4.0), w + Vector3(0, y + 12.5, 0))
+		_overlay.add_child(roof)
+
+
+## Units: a low cylinder in the owner's color with the type initial above it.
+## The selected unit gets a white ring; stacked units rise slightly so they
+## don't z-fight (in 2D they simply overpainted each other).
+func _draw_units() -> void:
+	var stack_count: Dictionary = {}  # Vector2i -> units already drawn there
+	for u in GameState.units:
+		var w := tile_world(u.position)
+		var y := surface_height(u.position)
+		var n: int = int(stack_count.get(u.position, 0))
+		stack_count[u.position] = n + 1
+		var lift := n * 1.2
+		if u == selected_unit:
+			_add_ring(w, y + 0.25, Color(1, 1, 1, 0.9), 2.5)
+		var mi := MeshInstance3D.new()
+		mi.mesh = _unit_mesh()
+		mi.material_override = _flat_material(u.owner.color.lightened(0.35))
+		mi.position = w + Vector3(0, y + 1.5 + lift, 0)
+		_overlay.add_child(mi)
+		_add_label(w, y + 5.5 + lift, Unit.TYPE_NAMES[u.type].substr(0, 1),
+			11, Color.WHITE)
+
+
+## Subtle white ring under the hovered tile.
+func _draw_hover() -> void:
+	if not has_tile(hover_hex):
+		return
+	var w := tile_world(hover_hex)
+	_add_ring(w, surface_height(hover_hex) + 0.25, Color(1, 1, 1, 0.35), 2.0)
+
+
+## One shared round mesh for all unit tokens (the 2D circle, radius 7, height 3).
+func _unit_mesh() -> CylinderMesh:
+	if _unit_mesh_cache == null:
+		_unit_mesh_cache = CylinderMesh.new()
+		_unit_mesh_cache.radial_segments = 12
+		_unit_mesh_cache.top_radius = 7.0
+		_unit_mesh_cache.bottom_radius = 7.0
+		_unit_mesh_cache.height = 3.0
+	return _unit_mesh_cache
+
+
+## One shared pyramid mesh for city roofs (a 4-segment cylinder with a zero
+## top radius, rotated so its square base matches the box body's corners).
+func _pyramid_mesh() -> CylinderMesh:
+	if _pyramid_mesh_cache == null:
+		_pyramid_mesh_cache = CylinderMesh.new()
+		_pyramid_mesh_cache.radial_segments = 4
+		_pyramid_mesh_cache.top_radius = 0.0
+		_pyramid_mesh_cache.bottom_radius = 11.0
+		_pyramid_mesh_cache.height = 7.0
+	return _pyramid_mesh_cache
+
+
+## Unlit flat material for overlay meshes (rings, units, cities).
+func _flat_material(col: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = col
+	return m
+
+
+## Hex highlight ring: six thin quad ribbons along the tile edges (this build
+## has no Line3D), lying just above the tile top face.
+func _add_ring(center: Vector3, y: float, col: Color, width: float) -> void:
+	var corners := HexMath.hex_corners(Vector2.ZERO, TILE_SIZE)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.albedo_color = col
+	for i in 6:
+		var a: Vector2 = corners[i]
+		var b: Vector2 = corners[(i + 1) % 6]
+		var d := (b - a).normalized()
+		var mid := (a + b) * 0.5
+		var mi := MeshInstance3D.new()
+		var quad := QuadMesh.new()
+		quad.size = Vector2(TILE_SIZE, width)
+		mi.mesh = quad
+		mi.material_override = m
+		var x := Vector3(d.x, 0.0, d.y)      # along the edge
+		var yv := Vector3(d.y, 0.0, -d.x)    # perpendicular, still horizontal
+		mi.transform = Transform3D(Basis(x, yv, Vector3.UP),
+			center + Vector3(mid.x, y, mid.y))
+		_overlay.add_child(mi)
+
+
+## Billboarded label (text, font_size, pixel_size, modulate exist in this build;
+## there is no font_color and no billboard enum, so use modulate and raw int 1).
+func _add_label(center: Vector3, y: float, text: String, font_size: int, col: Color) -> void:
+	var l := Label3D.new()
+	l.text = text
+	l.font_size = font_size
+	l.pixel_size = 0.4
+	l.billboard = 1
+	l.no_depth_test = true
+	l.modulate = col
+	l.position = center + Vector3(0, y, 0)
+	_overlay.add_child(l)
 
 
 ## M2: one MultiMesh per terrain. Each instance's transform places a unit-height
@@ -185,14 +335,10 @@ func _build_terrain() -> void:
 		mmi.material_override = mat
 		add_child(mmi)
 		_terrain_nodes[t] = mmi
-		var h := terrain_height(t)
 		for i in positions.size():
 			var pos: Vector2i = positions[i]
 			var w := tile_world(pos)
-			# Small deterministic jitter so land tiles don't look machine-flat.
-			var h_i := h
-			if t == Terrain.GRASS or t == Terrain.FOREST or t == Terrain.DESERT:
-				h_i += (hash(pos) % 100) / 100.0 * 1.5 - 0.75
+			var h_i := surface_height(pos)
 			var b := Basis().rotated(Vector3.UP, HEX_ROT).scaled(Vector3(1.0, h_i, 1.0))
 			mm.set_instance_transform(i, Transform3D(b, Vector3(w.x, h_i / 2.0, w.z)))
 
