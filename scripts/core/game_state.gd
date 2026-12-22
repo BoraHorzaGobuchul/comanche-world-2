@@ -1,14 +1,24 @@
 extends Node
 
-## Global 4X game state: factions + turn system.
+## Global 4X game state: factions, cities, units, turn system.
 ## Registered as the "GameState" autoload in project.godot.
 
 signal turn_started(faction: Faction)
 signal turn_ended(faction: Faction)
+signal unit_moved(unit: Unit)
+signal unit_destroyed(unit: Unit, by: Unit)
+signal city_captured(city: City, by: Faction)
 
 var current_turn: int = 1
 var current_faction: Faction
 var factions: Array[Faction] = []
+var cities: Array[City] = []
+var units: Array[Unit] = []
+
+var map: HexMap  # set by the main scene after world generation
+
+var _next_unit_id: int = 0
+var _next_city_id: int = 0
 
 
 func _ready() -> void:
@@ -18,8 +28,20 @@ func _ready() -> void:
 func _reset() -> void:
 	current_turn = 1
 	factions = _default_factions()
+	cities.clear()
+	units.clear()
 	current_faction = factions[0]
 	turn_started.emit(current_faction)
+
+
+## Create a city + garrison at every faction homeland (after map gen).
+func setup_world(homes: Array[Vector2i]) -> void:
+	for i in factions.size():
+		var home: Vector2i = homes[i]
+		cities.append(City.new(_next_city_id, factions[i].name, factions[i], home))
+		_next_city_id += 1
+		units.append(Unit.create(_next_unit_id, Unit.Type.WARRIOR, factions[i], home))
+		_next_unit_id += 1
 
 
 func end_turn() -> void:
@@ -28,7 +50,71 @@ func end_turn() -> void:
 	if i == 0:
 		current_turn += 1
 	current_faction = factions[i]
+	_refresh_units(current_faction)
 	turn_started.emit(current_faction)
+
+
+func city_at(pos: Vector2i) -> City:
+	for c in cities:
+		if c.position == pos:
+			return c
+	return null
+
+
+func unit_at(pos: Vector2i) -> Unit:
+	for u in units:
+		if u.position == pos:
+			return u
+	return null
+
+
+func can_move_to(u: Unit, pos: Vector2i) -> bool:
+	if u.owner != current_faction:
+		return false
+	if u.movement_points < HexMath.axial_distance(u.position, pos):
+		return false
+	if map != null and not map.is_passable(pos):
+		return false
+	var occupant := unit_at(pos)
+	return occupant == null or occupant == u
+
+
+func move_unit(u: Unit, pos: Vector2i) -> void:
+	if not can_move_to(u, pos):
+		return
+	u.position = pos
+	u.movement_points = 0
+	unit_moved.emit(u)
+	if map != null:
+		map.queue_redraw()
+
+
+func can_attack(attacker: Unit, target: Unit) -> bool:
+	return attacker.owner == current_faction \
+		and HexMath.axial_distance(attacker.position, target.position) == 1
+
+
+## Dice combat: higher of attack+roll vs defense+roll destroys the loser.
+func attack(attacker: Unit, target: Unit) -> void:
+	if not can_attack(attacker, target):
+		return
+	var a := attacker.attack + randi_range(0, 5)
+	var d := target.effective_defense() + randi_range(0, 5)
+	if a > d:
+		units.erase(target)
+		unit_destroyed.emit(target, attacker)
+		var city: City = city_at(target.position)
+		if city != null and city.owner != attacker.owner:
+			city.owner = attacker.owner
+			city_captured.emit(city, attacker.owner)
+	if map != null:
+		map.queue_redraw()
+
+
+func _refresh_units(faction: Faction) -> void:
+	for u in units:
+		if u.owner == faction:
+			u.movement_points = u.base_movement()
 
 
 func _default_factions() -> Array[Faction]:

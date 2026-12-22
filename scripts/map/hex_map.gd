@@ -20,6 +20,7 @@ const TERRAIN_COLORS: Dictionary = {
 
 var tiles: Dictionary = {}            # Vector2i -> Terrain
 var home_tiles: Array[Vector2i] = []  # parallel to GameState.factions
+var selected_unit: Unit = null        # drawn with a highlight
 
 
 func generate() -> void:
@@ -68,6 +69,17 @@ func place_factions() -> void:
 		placed.append(best)
 	home_tiles = placed
 	queue_redraw()
+
+
+func has_tile(pos: Vector2i) -> bool:
+	return tiles.has(pos)
+
+
+## Water and out-of-bounds tiles are impassable.
+func is_passable(pos: Vector2i) -> bool:
+	if not tiles.has(pos):
+		return false
+	return tiles[pos] != Terrain.WATER
 
 
 func _min_axial_distance(pos: Vector2i, placed: Array[Vector2i]) -> int:
@@ -129,3 +141,35 @@ func _draw() -> void:
 		draw_polyline(corners, faction.color, 3.5, true)
 		draw_string(font, center + Vector2(0, 5), faction.name.substr(0, 1),
 			HORIZONTAL_ALIGNMENT_CENTER, -1, 16, faction.color.lightened(0.5))
+	_draw_cities(font)
+	_draw_units(font)
+
+
+func _draw_cities(font: Font) -> void:
+	for c in GameState.cities:
+		var center := HexMath.axial_to_pixel(c.position, TILE_SIZE)
+		# Small house: roof triangle over a body square.
+		var body := PackedVector2Array([
+			center + Vector2(-6, -2), center + Vector2(6, -2),
+			center + Vector2(6, 7), center + Vector2(-6, 7),
+		])
+		var roof := PackedVector2Array([
+			center + Vector2(-8, -2), center + Vector2(0, -9), center + Vector2(8, -2),
+		])
+		draw_colored_polygon(roof, Color(0.35, 0.26, 0.18))
+		draw_colored_polygon(body, Color(0.92, 0.88, 0.78))
+		draw_polyline(body, Color(0, 0, 0, 0.5), 1.0, true)
+
+
+func _draw_units(font: Font) -> void:
+	for unit in GameState.units:
+		var center := HexMath.axial_to_pixel(unit.position, TILE_SIZE)
+		var col: Color = unit.owner.color
+		if unit == selected_unit:
+			var corners := HexMath.hex_corners(center, TILE_SIZE)
+			draw_polyline(corners, Color(1, 1, 1, 0.9), 2.5, true)
+		draw_circle(center, 7.0, col.lightened(0.35))
+		draw_arc(center, 7.0, 0, TAU, 32, Color(0, 0, 0, 0.6), 1.5)
+		var letter: String = Unit.TYPE_NAMES[unit.type].substr(0, 1)
+		draw_string(font, center + Vector2(0, 4.5), letter,
+			HORIZONTAL_ALIGNMENT_CENTER, -1, 11, Color.WHITE)
