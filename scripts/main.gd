@@ -8,6 +8,11 @@ var info_label: Label
 
 var camera: Camera3D
 var _fit_size := 1500.0  # ortho size that fits the whole map (set in _fit_camera)
+var _panning := false
+var _pan_last: Vector2 = Vector2.ZERO  # last cursor position while panning
+
+const ZOOM_STEP := 1.2
+const MIN_ZOOM := 80.0  # closest ortho size (a few tiles across)
 
 
 func _ready() -> void:
@@ -91,6 +96,44 @@ func _pick_hex(screen_pos: Vector2) -> Vector2i:
 	return HexMath.pixel_to_axial(local, HexMap.TILE_SIZE)
 
 
+## Intersect a screen position with the y=0 ground plane. The tilted
+## ortho camera's rays always hit the plane, so the zero fallback is
+## only a guard.
+func _ground_point(screen_pos: Vector2) -> Vector3:
+	var origin := camera.project_ray_origin(screen_pos)
+	var dir := camera.project_ray_normal(screen_pos)
+	if absf(dir.y) < 1e-6:
+		return Vector3.ZERO
+	var t := -origin.y / dir.y
+	if t <= 0.0:
+		return Vector3.ZERO
+	return origin + dir * t
+
+
+## Wheel zoom: scale the ortho size, keeping the ground point under the
+## cursor fixed. Ortho screen<->world mapping is linear in the size, so
+## when the size scales by f, the world offset of a screen point from
+## the screen center scales by f too.
+func _zoom(cursor: Vector2, factor: float) -> void:
+	var new_size := clampf(camera.size * factor, MIN_ZOOM, _fit_size * 1.5)
+	var f := new_size / camera.size
+	if is_equal_approx(f, 1.0):
+		return
+	var center := _ground_point(get_viewport().get_visible_rect().size * 0.5)
+	var anchor := _ground_point(cursor)
+	camera.size = new_size
+	camera.position += (anchor - center) * (1.0 - f)
+
+
+## Middle-drag pan: "grab the ground" — shift the camera so the ground
+## point under the previous cursor position lands under the current one.
+func _pan_by(cursor: Vector2) -> void:
+	var grabbed := _ground_point(_pan_last)
+	var under := _ground_point(cursor)
+	camera.position += Vector3(grabbed.x - under.x, 0.0, grabbed.z - under.z)
+	_pan_last = cursor
+
+
 func _build_hud() -> void:
 	var hud := CanvasLayer.new()
 	add_child(hud)
@@ -103,7 +146,7 @@ func _build_hud() -> void:
 	turn_label.add_theme_font_size_override("font_size", 18)
 	vbox.add_child(turn_label)
 	info_label = Label.new()
-	info_label.text = "Click one of your units to select it."
+	info_label.text = "Click one of your units to select it.\nMiddle-drag to pan, wheel to zoom."
 	vbox.add_child(info_label)
 	var btn := Button.new()
 	btn.text = "End Turn"
@@ -124,20 +167,36 @@ func _unhandled_input(event: InputEvent) -> void:
 	if GameState.winner != null:  # game is over, ignore input
 		return
 	if event is InputEventMouseMotion:
-		var hex := _pick_hex((event as InputEventMouseMotion).position)
-		if hex != map.hover_hex:  # only rebuild when the hovered tile changes
-			map.hover_hex = hex
-			map.queue_redraw()
+		var motion := event as InputEventMouseMotion
+		if _panning:
+			_pan_by(motion.position)
+		else:
+			var hex := _pick_hex(motion.position)
+			if hex != map.hover_hex:  # only rebuild when the hovered tile changes
+				map.hover_hex = hex
+				map.queue_redraw()
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		_on_key(event as InputEventKey)
-	if not (event is InputEventMouseButton) or not event.pressed:
+	if not (event is InputEventMouseButton):
 		return
 	var mb := event as InputEventMouseButton
+	if mb.button_index == MOUSE_BUTTON_MIDDLE:  # middle drag grabs the ground
+		_panning = mb.pressed
+		if _panning:
+			_pan_last = mb.position
+		return
+	if not mb.pressed:
+		return
+	if mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+		_zoom(mb.position, 1.0 / ZOOM_STEP)
+		return
+	if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+		_zoom(mb.position, ZOOM_STEP)
+		return
 	var hex := _pick_hex(mb.position)
 	if not map.has_tile(hex):
 		return
-
 	if mb.button_index == MOUSE_BUTTON_LEFT:
 		_on_click_select(hex)
 	elif mb.button_index == MOUSE_BUTTON_RIGHT:
@@ -254,4 +313,4 @@ func _update_info() -> void:
 			c.production, Unit.cost_of(c.production_target),
 		]
 	else:
-		info_label.text = "Click a unit or city to select it."
+		info_label.text = "Click a unit or city to select it.\nMiddle-drag to pan, wheel to zoom."
