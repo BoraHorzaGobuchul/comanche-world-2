@@ -8,8 +8,8 @@ Project bootstrapping in progress:
 
 - [x] Project folder + GitHub repository
 - [x] Godot engine installed
-- [ ] Godot project scaffolded
-- [ ] Core game loop (turn system, map, factions)
+- [x] Godot project scaffolded
+- [x] Core game loop (turn system, map, factions)
 
 ## Stack
 
