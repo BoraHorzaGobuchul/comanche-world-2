@@ -82,8 +82,9 @@ func can_move_to(u: Unit, pos: Vector2i) -> bool:
 func move_unit(u: Unit, pos: Vector2i) -> void:
 	if not can_move_to(u, pos):
 		return
+	var dist := HexMath.axial_distance(u.position, pos)
 	u.position = pos
-	u.movement_points = 0
+	u.movement_points -= dist
 	unit_moved.emit(u)
 	if map != null:
 		map.queue_redraw()
@@ -107,6 +108,9 @@ func attack(attacker: Unit, target: Unit) -> void:
 		if city != null and city.owner != attacker.owner:
 			city.owner = attacker.owner
 			city_captured.emit(city, attacker.owner)
+	else:
+		units.erase(attacker)
+		unit_destroyed.emit(attacker, target)
 	if map != null:
 		map.queue_redraw()
 
@@ -120,7 +124,7 @@ func _refresh_units(faction: Faction) -> void:
 func _default_factions() -> Array[Faction]:
 	return [
 		Faction.new(0, "Comanche", Color("#d9622b")),
-		Faction.new(1, "Apache", Color("#3b8f4e")),
-		Faction.new(2, "Navajo", Color("#3b6fd4")),
-		Faction.new(3, "Zuni", Color("#b03ba8")),
+		Faction.new(1, "Apache", Color("#3b8f4e"), true),
+		Faction.new(2, "Navajo", Color("#3b6fd4"), true),
+		Faction.new(3, "Zuni", Color("#b03ba8"), true),
 	]

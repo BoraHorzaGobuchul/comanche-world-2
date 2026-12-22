@@ -11,7 +11,7 @@ Project bootstrapping in progress:
 - [x] Godot project scaffolded
 - [x] Core game loop (turn system, map, factions)
 - [x] Units, cities, movement and dice combat
-- [ ] Unit AI
+- [x] Unit AI
 - [ ] Production / growth
 - [ ] Win conditions
 

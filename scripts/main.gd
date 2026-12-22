@@ -43,8 +43,17 @@ func _build_hud() -> void:
 	vbox.add_child(info_label)
 	var btn := Button.new()
 	btn.text = "End Turn"
-	btn.pressed.connect(func() -> void: GameState.end_turn())
+	btn.pressed.connect(_on_end_turn)
 	vbox.add_child(btn)
+
+
+func _on_end_turn() -> void:
+	GameState.end_turn()
+	# Run every AI faction in a row until the player's turn comes back.
+	while GameState.current_faction.is_ai:
+		UnitAI.take_turn(GameState.current_faction)
+		GameState.end_turn()
+		map.queue_redraw()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -105,6 +114,9 @@ func _on_unit_changed(_a, _b = null) -> void:
 
 func _update_info() -> void:
 	var u: Unit = map.selected_unit
+	if u != null and not GameState.units.has(u):  # selected unit died
+		map.selected_unit = null
+		u = null
 	if u == null:
 		info_label.text = "Click one of your units to select it."
 		return

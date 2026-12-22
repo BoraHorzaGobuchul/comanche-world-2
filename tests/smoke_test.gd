@@ -15,31 +15,40 @@ func _ready() -> void:
 	_check(gs.current_faction == gs.factions[0], "first faction active")
 
 	var f0: Faction = gs.factions[0]
-	var f1: Faction = gs.factions[1]
 	var u0: Unit = gs.units[0]  # f0 garrison at its city
 	var u1: Unit = gs.units[1]  # f1 garrison at its city
 
-	# Move u0 one hex away (map is null here, so any adjacent tile passes).
+	# Player move: u0 steps one hex (map is null here, so any tile passes).
 	var dest := u0.position + Vector2i(1, 0)
 	_check(gs.can_move_to(u0, dest), "u0 can move")
 	gs.move_unit(u0, dest)
 	_check(u0.position == dest, "u0 moved")
-	_check(u0.movement_points == 0, "u0 spent MP")
+	_check(u0.movement_points == 1, "u0 spent 1 MP")
 
-	# Attack u1's garrison from an adjacent hex until combat resolves.
+	# AI turn (mirrors the real flow: current faction is the AI's).
+	gs.current_faction = gs.factions[1]
+	var u1_start: Vector2i = u1.position
+	UnitAI.take_turn(gs.factions[1])
+	_check(HexMath.axial_distance(u1.position, u1_start) == 2,
+		"AI marched full MP toward threat")
+	_check(u1.movement_points == 0, "AI spent all MP")
+	gs.current_faction = f0
+
+	# Combat: u0 attacks u1's garrison from an adjacent hex until it resolves.
 	for i in 8:
+		if not gs.units.has(u0) or not gs.units.has(u1):
+			break
 		var t: Unit = gs.unit_at(u1.position)
 		if t == null:
 			break
 		u0.position = u1.position + Vector2i(1, 0)
 		gs.attack(u0, t)
-	var city: City = gs.city_at(u1.position)
-	_check(gs.unit_at(u1.position) != null or city.owner == f0,
-		"combat resolved (unit died or city captured)")
+	_check(not gs.units.has(u0) or not gs.units.has(u1),
+		"combat resolved (one unit destroyed)")
 
-	# End turn rotates factions and refreshes MP.
+	# Turn rotation: 4 end_turns bring us back to f0 and advance the turn.
 	gs.end_turn()
-	_check(gs.current_faction == f1, "turn passed to faction 2")
+	_check(gs.current_faction == gs.factions[1], "turn passed to faction 2")
 	_check(gs.units[1].movement_points == gs.units[1].base_movement(),
 		"new faction MP refreshed")
 	gs.end_turn()

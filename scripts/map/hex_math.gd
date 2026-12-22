@@ -4,7 +4,7 @@ class_name HexMath
 
 const SQRT3: float = sqrt(3.0)
 
-const NEIGHBORS := [
+const NEIGHBORS: Array[Vector2i] = [
 	Vector2i(1, 0), Vector2i(1, -1), Vector2i(0, -1),
 	Vector2i(-1, 0), Vector2i(-1, 1), Vector2i(0, 1),
 ]
